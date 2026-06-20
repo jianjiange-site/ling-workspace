@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: post-service
+  profiles:
+    active: dev
+
+  flyway:
+    enabled: false
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    table: flyway_history_post   # 服务独占，不和别的服务的 history 撞
+
+  mybatis-plus:
+    mapper-locations: classpath:mapper/*.xml
+    global-config:
+      db-config:
+        logic-delete-field: deleted
+        logic-delete-value: 1
+        logic-not-delete-value: 0
+
+# gRPC 服务端端口
+grpc:
+  server:
+    port: 9090

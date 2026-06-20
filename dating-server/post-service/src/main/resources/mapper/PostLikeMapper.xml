@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dating.post.mapper.PostLikeMapper">
+
+    <!--
+        点赞幂等 upsert。
+        ON CONFLICT ... WHERE post_likes.status <> EXCLUDED.status
+        确保状态未变时影响行数=0（幂等），状态真变时影响行数=1。
+    -->
+    <insert id="upsert">
+        INSERT INTO post_likes (user_id, post_id, status, created_at, updated_at)
+        VALUES (#{userId}, #{postId}, #{status}, NOW(), NOW())
+        ON CONFLICT (user_id, post_id)
+        DO UPDATE SET status     = EXCLUDED.status,
+                      updated_at = NOW()
+        WHERE post_likes.status &lt;&gt; EXCLUDED.status
+    </insert>
+
+</mapper>

@@ -1,0 +1,202 @@
+syntax = "proto3";
+
+package dating.ling.post;
+
+option java_package = "com.dating.ling.proto.post";
+option java_outer_classname = "PostProto";
+option java_multiple_files = true;
+
+// ============================================================
+// post-service gRPC 接口定义
+// 坐标: com.dating.ling.proto:post-proto:0.1.0
+// ============================================================
+
+service PostService {
+  // 发布帖子
+  rpc CreatePost(CreatePostRequest) returns (CreatePostResponse);
+  // 获取帖子详情
+  rpc GetPostDetail(GetPostDetailRequest) returns (GetPostDetailResponse);
+  // 获取用户帖子列表（游标分页）
+  rpc ListUserPosts(ListUserPostsRequest) returns (ListUserPostsResponse);
+  // 点赞 / 取消点赞
+  rpc ActionLike(ActionLikeRequest) returns (ActionLikeResponse);
+  // 发表评论
+  rpc CreateComment(CreateCommentRequest) returns (CreateCommentResponse);
+  // 获取评论列表（游标分页）
+  rpc ListComments(ListCommentsRequest) returns (ListCommentsResponse);
+  // 删除评论（仅评论作者）
+  rpc DeleteComment(DeleteCommentRequest) returns (DeleteCommentResponse);
+  // 删除帖子（仅帖子作者）
+  rpc DeletePost(DeletePostRequest) returns (DeletePostResponse);
+  // 获取推荐 Feed（三路混合）
+  rpc GetRecommendFeed(GetRecommendFeedRequest) returns (GetRecommendFeedResponse);
+}
+
+// ------------------------------------------------------------
+// 通用基础响应
+// code=0 表示成功；非零为业务错误（见 ErrorCode 定义）
+// ------------------------------------------------------------
+message BaseResponse {
+  int32  code    = 1;
+  string message = 2;
+}
+
+// ------------------------------------------------------------
+// 通用数据模型
+// ------------------------------------------------------------
+
+// 帖子信息（展示用）
+message PostInfo {
+  int64            post_id       = 1;
+  int64            user_id       = 2;
+  string           content       = 3;
+  repeated string  image_keys    = 4;  // 对象存储 key，客户端自拼 URL
+  int64            like_count    = 5;  // 实时值 = DB 底座 + Redis 增量
+  int64            comment_count = 6;
+  int64            created_at    = 7;  // epoch seconds（UTC）
+}
+
+// 评论信息
+message CommentInfo {
+  int64  comment_id       = 1;
+  int64  post_id          = 2;
+  int64  user_id          = 3;
+  string content          = 4;
+  int64  root_id          = 5;  // 根评论 ID；一级评论为 0
+  int64  parent_id        = 6;  // 直接父评论；一级评论为 0
+  int64  reply_to_user_id = 7;  // 被回复人；一级评论为 0
+  int64  created_at       = 8;  // epoch seconds（UTC）
+}
+
+// 点赞动作枚举
+enum LikeAction {
+  LIKE   = 0;
+  UNLIKE = 1;
+}
+
+// ------------------------------------------------------------
+// CreatePost
+// user_id 由 gRPC Metadata x-user-id 注入，不在 request 中传
+// ------------------------------------------------------------
+message CreatePostRequest {
+  string          content    = 1;  // 1~1024 字符
+  repeated string image_keys = 2;  // 最多 9 个
+}
+
+message CreatePostResponse {
+  BaseResponse base    = 1;
+  int64        post_id = 2;
+}
+
+// ------------------------------------------------------------
+// GetPostDetail
+// ------------------------------------------------------------
+message GetPostDetailRequest {
+  int64 post_id = 1;
+}
+
+message GetPostDetailResponse {
+  BaseResponse base = 1;
+  PostInfo     post = 2;
+}
+
+// ------------------------------------------------------------
+// ListUserPosts（「我的动态」/ 查看他人主页）
+// user_id = 查看目标；Metadata x-user-id = 当前登录人
+// cursor = 上一页最末 post_id，首次传 0
+// ------------------------------------------------------------
+message ListUserPostsRequest {
+  int64 user_id   = 1;
+  int32 page_size = 2;
+  int64 cursor    = 3;
+}
+
+message ListUserPostsResponse {
+  BaseResponse     base        = 1;
+  repeated PostInfo items      = 2;
+  int64             next_cursor = 3;
+  bool              has_more   = 4;
+}
+
+// ------------------------------------------------------------
+// ActionLike
+// ------------------------------------------------------------
+message ActionLikeRequest {
+  int64      post_id = 1;
+  LikeAction action  = 2;
+}
+
+message ActionLikeResponse {
+  BaseResponse base = 1;
+}
+
+// ------------------------------------------------------------
+// CreateComment
+// root_id / parent_id = 0 表示一级评论
+// ------------------------------------------------------------
+message CreateCommentRequest {
+  int64  post_id   = 1;
+  string content   = 2;  // 1~512 字符
+  int64  root_id   = 3;
+  int64  parent_id = 4;
+}
+
+message CreateCommentResponse {
+  BaseResponse base       = 1;
+  int64        comment_id = 2;
+}
+
+// ------------------------------------------------------------
+// ListComments
+// cursor = 上一页最末 comment_id，首次传 0
+// ------------------------------------------------------------
+message ListCommentsRequest {
+  int64 post_id   = 1;
+  int32 page_size = 2;
+  int64 cursor    = 3;
+}
+
+message ListCommentsResponse {
+  BaseResponse        base        = 1;
+  repeated CommentInfo comments   = 2;
+  int64                next_cursor = 3;
+  bool                 has_more   = 4;
+}
+
+// ------------------------------------------------------------
+// DeleteComment（仅评论作者）
+// ------------------------------------------------------------
+message DeleteCommentRequest {
+  int64 comment_id = 1;
+}
+
+message DeleteCommentResponse {
+  BaseResponse base = 1;
+}
+
+// ------------------------------------------------------------
+// DeletePost（仅帖子作者）
+// ------------------------------------------------------------
+message DeletePostRequest {
+  int64 post_id = 1;
+}
+
+message DeletePostResponse {
+  BaseResponse base = 1;
+}
+
+// ------------------------------------------------------------
+// GetRecommendFeed（三路混合：全网热门 + 好友时间线 + 冷启动）
+// cursor = "recOffset:csOffset"，首次传空字符串
+// ------------------------------------------------------------
+message GetRecommendFeedRequest {
+  int32  page_size = 1;
+  string cursor    = 2;
+}
+
+message GetRecommendFeedResponse {
+  BaseResponse      base        = 1;
+  repeated PostInfo items       = 2;
+  string            next_cursor = 3;
+  bool              has_more    = 4;
+}
