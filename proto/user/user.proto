@@ -1,0 +1,257 @@
+syntax = "proto3";
+
+package dating.ling.user;
+
+import "google/protobuf/wrappers.proto";
+
+option java_package = "com.dating.ling.proto.user";
+option java_outer_classname = "UserProto";
+option java_multiple_files = true;
+
+// ============================================================
+// user-service gRPC 接口定义
+// 坐标: com.dating.ling.proto:user-proto:0.1.1
+//
+// 设计来源: docs/user-service-design.md
+// 调用方: 现阶段仅 mobile-gateway，未来 relation-service / im-service。
+//
+// 约定（design §5.1）:
+//   - x-user-id / x-device-id / x-trace-id 走 gRPC Metadata，不入 proto body。
+//   - app_name 与目标 user_id 走 proto 请求体。
+//   - 业务错误经 BaseResponse.code 返回，gRPC status 保持 OK。
+//   - 头像 / 兴趣图字段承载对象存储 object_key（非 URL），App 侧自拼 CDN URL；
+//     greenfield 直接命名 *_key（design §5.4 的 *_url 历史包袱在本仓库不存在）。
+// ============================================================
+
+// ------------------------------------------------------------
+// 身份解析 + 封禁
+// ------------------------------------------------------------
+service UserIdentityService {
+  // 网关短信登录后调用：找现有用户或创建 placeholder，并更新 last_open_at
+  rpc ResolveOrCreateByPhone(ResolveByPhoneRequest) returns (ResolveResponse);
+  // 第三方登录后调用：同上
+  rpc ResolveOrCreateByThirdParty(ResolveByThirdPartyRequest) returns (ResolveResponse);
+  // 快速登录（无短信 / 无三方）：用 deviceId 解析或创建 placeholder
+  rpc ResolveOrCreateByDevice(ResolveByDeviceRequest) returns (ResolveResponse);
+  // 网关 / 业务方查封禁
+  rpc CheckBan(CheckBanRequest) returns (CheckBanResponse);
+}
+
+// ------------------------------------------------------------
+// 资料 + 兴趣 + 头像（合一）
+// ------------------------------------------------------------
+service UserProfileService {
+  // 单用户读取，默认返回主资料 + 兴趣 + 头像 key
+  rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
+  // 批量读取（≤200 / 次）
+  rpc BatchGetProfile(BatchGetProfileRequest) returns (BatchGetProfileResponse);
+  // 资料编辑（动态 SET，跳过未传字段；仅 7 个标量字段）
+  rpc UpdateProfile(UpdateProfileRequest) returns (BaseOnlyResponse);
+  // onboarding 一次性写入完整资料 + 默认头像（gender / birthday 等的唯一写入入口）
+  rpc UpsertOnboarding(UpsertOnboardingRequest) returns (BaseOnlyResponse);
+  // 全量替换兴趣标签（图片 ≤ 9，文字 ≤ 50）
+  rpc ReplaceUserInterests(ReplaceUserInterestsRequest) returns (BaseOnlyResponse);
+  // 签 putObject URL，object_key = avatar/{userId}/{uuid}.{ext}
+  rpc PresignAvatarUpload(PresignAvatarUploadRequest) returns (PresignAvatarUploadResponse);
+  // 客户端上传完调用：校验存在 + 更新 custom_avatar + 清缓存
+  rpc ConfirmAvatarUpload(ConfirmAvatarUploadRequest) returns (BaseOnlyResponse);
+}
+
+// ------------------------------------------------------------
+// 通用基础响应
+// code=0 成功；非零为业务错误（见 user-service ErrorCodes，段位 10001-10499）
+// ------------------------------------------------------------
+message BaseResponse {
+  int32  code    = 1;
+  string message = 2;
+}
+
+// 仅含 base 的响应（写类接口复用）
+message BaseOnlyResponse {
+  BaseResponse base = 1;
+}
+
+// ------------------------------------------------------------
+// 枚举
+// ------------------------------------------------------------
+
+// 第三方平台
+enum ThirdPartyPlatform {
+  PLATFORM_UNSPECIFIED = 0;
+  GOOGLE               = 1;
+  APPLE                = 2;
+  FACEBOOK             = 3;
+}
+
+// 设备平台
+enum DevicePlatform {
+  DEVICE_UNSPECIFIED = 0;
+  IOS                = 1;
+  ANDROID            = 2;
+}
+
+// 兴趣标签类型
+enum InterestType {
+  INTEREST_UNSPECIFIED = 0;
+  IMAGE                = 1;  // pic_key 有效
+  TEXT                 = 2;  // text 有效
+}
+
+// 监管状态（proto 取值，DB 比此值小 1，转换走 RegulationStatusMapping）
+enum RegulationStatus {
+  REGULATION_UNSPECIFIED = 0;
+  NORMAL                 = 1;
+  BANNED                 = 3;
+  SUSPENDED              = 6;
+}
+
+// ------------------------------------------------------------
+// 通用数据模型
+// ------------------------------------------------------------
+
+// 头像：承载对象存储 object_key，App 侧自拼 ${cdnBaseUrl}/${bucket}/${key}
+message Avatar {
+  string original_key = 1;
+  string min_key      = 2;
+  string mid_key      = 3;
+}
+
+// 兴趣标签
+message UserInterest {
+  InterestType type       = 1;
+  string       pic_key    = 2;  // type=IMAGE 时有效（对象存储 key）
+  string       text       = 3;  // type=TEXT 时有效
+  int32        sort_order = 4;
+}
+
+// 用户资料（GetProfile / BatchGetProfile 出参）
+message Profile {
+  int64                 user_id           = 1;
+  bool                  pending           = 2;  // placeholder 未补齐资料
+  string                nickname          = 3;
+  int32                 gender            = 4;  // 0 未知 / 1 男 / 2 女
+  int32                 age               = 5;
+  string                birthday          = 6;  // ISO-8601 yyyy-MM-dd
+  string                location          = 7;  // preferred_location
+  string                bio               = 8;
+  string                occupation        = 9;  // DB 列名 profession
+  string                education         = 10;
+  int32                 height            = 11; // cm
+  string                phone_number      = 12; // 联系方式语义，非登录凭证
+  string                email             = 13;
+  int32                 regulation_status = 14; // RegulationStatus proto 取值
+  Avatar                avatar            = 15;
+  repeated UserInterest interests         = 16;
+  int64                 last_open_at      = 17; // epoch seconds（UTC）
+}
+
+// 封禁结果（design §5.7）
+message BanResult {
+  bool   banned       = 1;
+  string reason       = 2;  // USER_BANNED / USER_SUSPENDED / OPERATIONAL_BANNED
+  int64  banned_at_ms = 3;
+  string message      = 4;  // 给用户的提示文案
+}
+
+// ============================================================
+// UserIdentityService 请求/响应
+// ============================================================
+
+// 解析成功统一返回 userId + pending
+message ResolveResponse {
+  BaseResponse base    = 1;
+  int64        user_id = 2;
+  bool         pending = 3;  // true=新建 placeholder，需走 onboarding
+}
+
+message ResolveByPhoneRequest {
+  string phone_e164 = 1;  // 服务端再用 libphonenumber normalize 一次
+  string app_name   = 2;
+}
+
+message ResolveByThirdPartyRequest {
+  ThirdPartyPlatform platform            = 1;
+  string             third_party_user_id = 2;  // 已由网关校验过的三方 id
+  string             app_name            = 3;
+  string             google_email        = 4;  // 可选
+}
+
+message ResolveByDeviceRequest {
+  string         device_id = 1;
+  DevicePlatform platform  = 2;
+  string         app_name  = 3;
+}
+
+message CheckBanRequest {
+  int64 user_id = 1;
+}
+
+message CheckBanResponse {
+  BaseResponse base   = 1;
+  BanResult    result = 2;
+}
+
+// ============================================================
+// UserProfileService 请求/响应
+// ============================================================
+
+message GetProfileRequest {
+  int64 user_id = 1;
+}
+
+message GetProfileResponse {
+  BaseResponse base    = 1;
+  Profile      profile = 2;
+}
+
+message BatchGetProfileRequest {
+  repeated int64 user_ids = 1;  // ≤200
+}
+
+message BatchGetProfileResponse {
+  BaseResponse     base     = 1;
+  repeated Profile profiles = 2;
+}
+
+// UpdateProfile：仅 7 个标量字段；wrapper 类型区分「未传(跳过)」与「传空」
+message UpdateProfileRequest {
+  google.protobuf.StringValue nickname   = 1;  // ≤64
+  google.protobuf.Int32Value  age        = 2;
+  google.protobuf.StringValue location   = 3;  // ≤128
+  google.protobuf.StringValue bio        = 4;  // ≤500
+  google.protobuf.StringValue occupation = 5;  // → DB profession
+  google.protobuf.StringValue education  = 6;  // ≤128
+  google.protobuf.Int32Value  height     = 7;  // cm
+}
+
+// UpsertOnboarding：一次性全量写入（gender / birthday 等定后不可改字段的唯一入口）
+message UpsertOnboardingRequest {
+  string nickname   = 1;
+  int32  gender     = 2;  // 0/1/2
+  string birthday   = 3;  // yyyy-MM-dd
+  int32  age        = 4;
+  string location   = 5;
+  string bio        = 6;
+  string occupation = 7;
+  string education  = 8;
+  int32  height     = 9;
+  Avatar avatar     = 10; // 默认头像，可空
+}
+
+message ReplaceUserInterestsRequest {
+  repeated UserInterest interests = 1;
+}
+
+message PresignAvatarUploadRequest {
+  string ext = 1;  // jpg/jpeg/png/webp
+}
+
+message PresignAvatarUploadResponse {
+  BaseResponse base          = 1;
+  string       presigned_url = 2;  // PUT URL，TTL 5min
+  string       object_key    = 3;  // avatar/{userId}/{uuid}.{ext}
+}
+
+message ConfirmAvatarUploadRequest {
+  string object_key = 1;
+}

@@ -1,0 +1,72 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://38.76.188.242:5433/ling-dating-dev?stringtype=unspecified
+    username: jianjian_test
+    password: ${PG_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-init-sql: SET TIME ZONE 'UTC'
+
+  data:
+    redis:
+      host: 38.76.188.242
+      port: 6380
+      password: ${REDIS_PASSWORD}
+      database: 1
+      lettuce:
+        pool:
+          max-active: 8
+          min-idle: 1
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 38.76.188.242:8848
+        namespace: ling-dating-dev
+        username: nacos
+        password: ${NACOS_PASSWORD}
+        register-enabled: true
+      config:
+        server-addr: 38.76.188.242:8848
+        namespace: ling-dating-dev
+        username: nacos
+        password: ${NACOS_PASSWORD}
+        file-extension: yaml
+
+# gRPC 服务端
+grpc:
+  server:
+    port: 9090
+
+# 业务参数（design §5.5：注册锁 / presign / 缓存 TTL 全部参数化，可被 Nacos Config 覆盖）
+app:
+  cache:
+    key-prefix: ${REDIS_KEY_PREFIX:ling}
+    profile-ttl-hours: 24
+    interest-ttl-days: 7
+    ban-ttl-minutes: 5
+  lock:
+    register-ttl-seconds: 30
+  avatar:
+    presign-ttl-minutes: 5
+    max-size-mb: 10
+    allowed-ext: jpg,jpeg,png,webp
+  interest:
+    max-image: 9
+    max-text: 50
+
+# 对象存储（凭证走 Nacos / 环境变量，不入仓；bucket: dating-user）
+# 由 dating-common ObjectStorageAutoConfiguration 读取，此处仅示意键名
+# dating:
+#   object-storage:
+#     endpoint: ${OSS_ENDPOINT}
+#     access-key: ${OSS_ACCESS_KEY}
+#     secret-key: ${OSS_SECRET_KEY}
+#     bucket: dating-user
+#     path-style-access: true
+
+logging:
+  level:
+    com.dating.user: DEBUG

@@ -91,6 +91,8 @@
                     <protoSourceRoot>${project.basedir}</protoSourceRoot>
                     <excludes>
                         <exclude>target/**</exclude>
+                        <!-- user/ 独立发布为 com.dating.ling.proto:user-proto，见 proto/user/pom.xml -->
+                        <exclude>user/**</exclude>
                     </excludes>
                 </configuration>
                 <executions>
