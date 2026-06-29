@@ -21,11 +21,11 @@ CREATE TABLE IF NOT EXISTS posts
 
 COMMENT ON TABLE posts IS '帖子主表';
 COMMENT ON COLUMN posts.id         IS '内部物理主键，不对外暴露';
-COMMENT ON COLUMN posts.post_id    IS '业务主键，雪花 ID，跨库稳定唯一';
-COMMENT ON COLUMN posts.user_id    IS '发帖人 user_id';
+COMMENT ON COLUMN posts.post_id    IS '发帖主键ID，雪花 ID，跨库稳定唯一';
+COMMENT ON COLUMN posts.user_id    IS '发帖人用户ID';
 COMMENT ON COLUMN posts.content    IS '帖子文本，最大 1024 字符';
-COMMENT ON COLUMN posts.status     IS '帖子状态：0=已删 1=正常 2=审核中';
-COMMENT ON COLUMN posts.deleted    IS '逻辑删除标志：0=正常 1=已删';
+COMMENT ON COLUMN posts.status     IS '帖子状态：0=删除 1=正常 2=审核中';
+COMMENT ON COLUMN posts.deleted    IS '逻辑删除标志：0=正常 1=删除';
 COMMENT ON COLUMN posts.created_at IS '发帖时间（UTC）';
 COMMENT ON COLUMN posts.updated_at IS '最后更新时间（UTC）';
 
@@ -48,8 +48,8 @@ CREATE TABLE IF NOT EXISTS post_images
 );
 
 COMMENT ON TABLE post_images IS '帖子图片表，每帖最多 9 张';
-COMMENT ON COLUMN post_images.post_id    IS '所属帖子业务主键';
-COMMENT ON COLUMN post_images.sort_order IS '图片排序序号，范围 0..8';
+COMMENT ON COLUMN post_images.post_id    IS '发帖ID';
+COMMENT ON COLUMN post_images.sort_order IS '图片排序序号';
 COMMENT ON COLUMN post_images.image_key  IS '对象存储 key（格式 post-image/{uid}/{yyyymm}/{uuid}.{ext}），不存 URL';
 COMMENT ON COLUMN post_images.created_at IS '上传时间（UTC）';
 
@@ -91,9 +91,9 @@ CREATE TABLE IF NOT EXISTS post_likes
     PRIMARY KEY (user_id, post_id)
 );
 
-COMMENT ON TABLE post_likes IS '点赞幂等记录，联合主键防重复；取消点赞 UPDATE status=0 而非 DELETE';
-COMMENT ON COLUMN post_likes.user_id    IS '点赞人 user_id';
-COMMENT ON COLUMN post_likes.post_id    IS '被点赞帖子业务主键';
+COMMENT ON TABLE post_likes IS '点赞幂等记录，联合主键防重复；';
+COMMENT ON COLUMN post_likes.user_id    IS '点赞人用户ID';
+COMMENT ON COLUMN post_likes.post_id    IS '被点赞帖子ID';
 COMMENT ON COLUMN post_likes.status     IS '点赞状态：1=已赞 0=已取消';
 COMMENT ON COLUMN post_likes.created_at IS '首次点赞时间（UTC）';
 COMMENT ON COLUMN post_likes.updated_at IS '最后操作时间（UTC）';
@@ -123,15 +123,15 @@ CREATE TABLE IF NOT EXISTS post_comments
 
 COMMENT ON TABLE post_comments IS '帖子评论表，root_id/parent_id 预留楼中楼，初期均为 0';
 COMMENT ON COLUMN post_comments.id               IS '内部物理主键，不对外暴露';
-COMMENT ON COLUMN post_comments.comment_id       IS '业务主键，对外暴露；简单场景可与 id 等值';
-COMMENT ON COLUMN post_comments.post_id          IS '所属帖子业务主键';
-COMMENT ON COLUMN post_comments.user_id          IS '评论人 user_id';
+COMMENT ON COLUMN post_comments.comment_id       IS '评论ID';
+COMMENT ON COLUMN post_comments.post_id          IS '所属发帖ID';
+COMMENT ON COLUMN post_comments.user_id          IS '评论人用户ID';
 COMMENT ON COLUMN post_comments.root_id          IS '根评论 ID；自身是根评论则为 0';
 COMMENT ON COLUMN post_comments.parent_id        IS '直接父评论 ID；一级评论为 0';
-COMMENT ON COLUMN post_comments.reply_to_user_id IS '被回复人 user_id；一级评论为 0';
+COMMENT ON COLUMN post_comments.reply_to_user_id IS '被回复人用户ID；一级评论为 0';
 COMMENT ON COLUMN post_comments.content          IS '评论内容，最大 512 字符';
-COMMENT ON COLUMN post_comments.status           IS '评论状态：1=正常 0=已删';
-COMMENT ON COLUMN post_comments.deleted          IS '逻辑删除标志：0=正常 1=已删';
+COMMENT ON COLUMN post_comments.status           IS '评论状态：1=正常 0=删除';
+COMMENT ON COLUMN post_comments.deleted          IS '逻辑删除标志：0=正常 1=删除';
 COMMENT ON COLUMN post_comments.created_at       IS '评论时间（UTC）';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_post_comments_comment_id

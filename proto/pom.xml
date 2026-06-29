@@ -89,6 +89,9 @@
                         插件递归扫描 *.proto，会找到 post/post.proto
                     -->
                     <protoSourceRoot>${project.basedir}</protoSourceRoot>
+                    <excludes>
+                        <exclude>target/**</exclude>
+                    </excludes>
                 </configuration>
                 <executions>
                     <execution>
