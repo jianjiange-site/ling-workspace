@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dating.match.mapper.MatchMapper">
+
+    <!--
+        match 创建幂等：ON CONFLICT DO NOTHING。
+        影响行数=0 → 该对已存在，调用方打 ERROR 日志（上游召回过滤失效信号）并返回 existing。
+    -->
+    <insert id="insertIgnoreConflict">
+        INSERT INTO match (id, user_id_low, user_id_high, matched_at, source, created_at, updated_at)
+        VALUES (#{id}, #{low}, #{high}, NOW(), #{source}, NOW(), NOW())
+        ON CONFLICT (user_id_low, user_id_high) DO NOTHING
+    </insert>
+
+</mapper>

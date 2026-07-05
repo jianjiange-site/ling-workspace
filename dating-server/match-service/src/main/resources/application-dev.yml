@@ -1,0 +1,100 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://38.76.188.242:5433/ling-dating-dev?stringtype=unspecified
+    username: jianjian_test
+    password: ${PG_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-init-sql: SET TIME ZONE 'UTC'
+
+  data:
+    redis:
+      host: 38.76.188.242
+      port: 6380
+      password: ${REDIS_PASSWORD}
+      database: 1
+      lettuce:
+        pool:
+          max-active: 8
+          min-idle: 1
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 38.76.188.242:8848
+        namespace: ling-dating-dev
+        username: nacos
+        password: ${NACOS_PASSWORD}
+        register-enabled: true
+      config:
+        server-addr: 38.76.188.242:8848
+        namespace: ling-dating-dev
+        username: nacos
+        password: ${NACOS_PASSWORD}
+        file-extension: yaml
+
+# gRPC 客户端（Nacos 服务发现）
+grpc:
+  client:
+    user-service:
+      address: discovery:///user-service
+      negotiation-type: plaintext
+    payment-service:
+      address: discovery:///payment-service
+      negotiation-type: plaintext
+    im-service:
+      address: discovery:///im-service
+      negotiation-type: plaintext
+
+# Redis key 前缀（必须带个人拼音，防共享 Redis 撞 key）
+app:
+  cache:
+    key-prefix: ${REDIS_KEY_PREFIX:ling}
+  # 雪花 ID 机器编号（同一环境不同实例设不同值，0~31）
+  snowflake:
+    worker-id: ${SNOWFLAKE_WORKER_ID:0}
+    datacenter-id: ${SNOWFLAKE_DATACENTER_ID:0}
+
+# 推荐 / 配额 / DH 计划参数默认值。
+# 生产以 Nacos 同名配置为准（match.* 全部可热调，见 docs/match-service-prd-tech.md §4 / §6.4）。
+match:
+  quota:
+    super-hi-coin-price: 100
+  cold-start:
+    bh-ratio: 0.20
+    bh:
+      radius-km: 100
+      age-window: 5
+      beauty-window: 15
+      active-days: 7
+  d1:
+    bh-ratio: 0.40
+    preference-enabled: true
+    preference-offset: 0.20
+    queue-size: 240
+  score:
+    mutual-like-bonus: 0.20
+    new-bh-bonus: 0.20
+    new-bh-window-days: 3
+    bh-weights: [0.45, 0.30, 0.15, 0.10]
+    dh-weights: [0.45, 0.30, 0.15, 0.10]
+  dh-plan:
+    online-count-min: 5
+    online-count-max: 10
+    offline-count-min: 3
+    offline-count-max: 6
+    online-cooldown-seconds: 7200
+    offline-threshold-seconds: 1200
+    offline-lookback-seconds: 10800
+    online-execute-window-min: 30
+    offline-execute-window-min: 30
+    visit-ratio: 0.6
+    daily-dh-like-cap: 15
+    daily-dh-visit-cap: 25
+    like-content-templates: '[]'
+
+logging:
+  level:
+    com.dating.match: DEBUG

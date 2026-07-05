@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dating.match.mapper.LikeRecordMapper">
+
+    <!--
+        like 幂等 UPSERT。展示层只看"最新一次"，冲突时刷新 liked_at / source / like_content，
+        并复活可能被逻辑删除的行（deleted 归 0）。
+    -->
+    <insert id="upsert">
+        INSERT INTO like_record
+            (id, from_user_id, to_user_id, from_user_type, source, like_content,
+             liked_at, created_at, updated_at, deleted)
+        VALUES (#{id}, #{fromUserId}, #{toUserId}, #{fromUserType}, #{source}, #{likeContent},
+                NOW(), NOW(), NOW(), 0)
+        ON CONFLICT (from_user_id, to_user_id)
+        DO UPDATE SET source       = EXCLUDED.source,
+                      like_content = EXCLUDED.like_content,
+                      liked_at     = NOW(),
+                      updated_at   = NOW(),
+                      deleted      = 0
+    </insert>
+
+    <!--
+        match 成立时清理双向 like_record（PRD §5.3 / §6.2）。
+        物理 DELETE：关系已升级为 match，"暗恋"记录失去意义，无审计价值。
+    -->
+    <delete id="deleteBidirectional">
+        DELETE FROM like_record
+        WHERE (from_user_id = #{low}  AND to_user_id = #{high})
+           OR (from_user_id = #{high} AND to_user_id = #{low})
+    </delete>
+
+</mapper>

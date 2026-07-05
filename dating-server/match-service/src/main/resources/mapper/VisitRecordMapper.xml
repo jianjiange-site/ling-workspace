@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dating.match.mapper.VisitRecordMapper">
+
+    <!--
+        visit 幂等 UPSERT：同 (visitor, visitee) 累加 visit_count + 刷新 visited_at。
+        PG 内核保证 ON CONFLICT DO UPDATE 原子，并发 UPSERT 累加不丢（PRD §7.6）。
+    -->
+    <insert id="upsert">
+        INSERT INTO visit_record
+            (id, from_user_id, to_user_id, from_user_type, source, visit_count,
+             visited_at, created_at, updated_at, deleted)
+        VALUES (#{id}, #{fromUserId}, #{toUserId}, #{fromUserType}, #{source}, 1,
+                NOW(), NOW(), NOW(), 0)
+        ON CONFLICT (from_user_id, to_user_id)
+        DO UPDATE SET visit_count = visit_record.visit_count + 1,
+                      source      = EXCLUDED.source,
+                      visited_at  = NOW(),
+                      updated_at  = NOW(),
+                      deleted     = 0
+    </insert>
+
+</mapper>

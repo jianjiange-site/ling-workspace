@@ -93,6 +93,8 @@
                         <exclude>target/**</exclude>
                         <!-- user/ 独立发布为 com.dating.ling.proto:user-proto，见 proto/user/pom.xml -->
                         <exclude>user/**</exclude>
+                        <!-- match/ 独立发布为 com.dating.ling.proto:match-proto，见 proto/match/pom.xml -->
+                        <exclude>match/**</exclude>
                     </excludes>
                 </configuration>
                 <executions>

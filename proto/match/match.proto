@@ -1,0 +1,212 @@
+syntax = "proto3";
+
+package dating.ling.match;
+
+option java_package = "com.dating.ling.proto.match";
+option java_outer_classname = "MatchProto";
+option java_multiple_files = true;
+
+// ============================================================
+// match-service gRPC 接口定义
+// 坐标: com.dating.ling.proto:match-proto:0.1.0
+//
+// 设计来源: docs/match-service-prd-tech.md §7.4
+// 调用方: mobile-gateway。
+//
+// 约定（同 user.proto）:
+//   - x-user-id / x-device-id / x-trace-id 走 gRPC Metadata，不入 proto body。
+//   - 业务错误经 BaseResponse.code 返回，gRPC status 保持 OK。
+//   - photo_keys 承载对象存储 object_key（非 URL），App 侧自拼 CDN URL。
+// ============================================================
+
+service MatchService {
+  // 拉当日 feed 下一批（移动端固定每次 5 张，count <= 20）
+  rpc GetTodayFeed(GetTodayFeedReq) returns (GetTodayFeedResp);
+  // 提交一次 swipe（LEFT / RIGHT）
+  rpc Swipe(SwipeReq) returns (SwipeResp);
+  // Super Hi（独立 API，语义不同于普通 swipe）
+  rpc SuperHi(SuperHiReq) returns (SuperHiResp);
+  // 我的 match 列表
+  rpc ListMatches(ListMatchesReq) returns (ListMatchesResp);
+  // 当前配额
+  rpc GetQuota(GetQuotaReq) returns (GetQuotaResp);
+  // 谁 like 了我（按 liked_at DESC 分页）
+  rpc ListLikesOfMe(ListLikesOfMeReq) returns (ListLikesOfMeResp);
+  // 谁访问了我（按 visited_at DESC 分页；同人多次访问累积 visit_count）
+  rpc ListVisitsOfMe(ListVisitsOfMeReq) returns (ListVisitsOfMeResp);
+  // 上报主页访问（异步落 visit_record；mobile-gateway 在用户点别人主页时调）
+  rpc RecordVisit(RecordVisitReq) returns (RecordVisitResp);
+}
+
+// ------------------------------------------------------------
+// 通用基础响应
+// code=0 成功；非零为业务错误（见 match-service ErrorCode）
+// ------------------------------------------------------------
+message BaseResponse {
+  int32  code    = 1;
+  string message = 2;
+}
+
+// ------------------------------------------------------------
+// Feed
+// ------------------------------------------------------------
+
+message GetTodayFeedReq {
+  int64 user_id = 1;
+  int32 count   = 2;  // <= 20，默认 5
+}
+
+message GetTodayFeedResp {
+  BaseResponse  base      = 1;
+  repeated Card cards     = 2;
+  bool          exhausted = 3;  // 当日可划卡片配额耗尽
+}
+
+message Card {
+  int64  target_user_id   = 1;
+  int32  target_user_type = 2;  // 1=BH 2=DH
+  string nickname         = 3;
+  int32  age              = 4;
+  repeated string photo_keys = 5;  // object_key，不签 URL
+  string bio              = 6;
+  double distance_km      = 7;  // BH 才有，DH = -1
+  // 不下发 score / beauty_score / race，避免泄露
+}
+
+// ------------------------------------------------------------
+// Swipe / Super Hi
+// ------------------------------------------------------------
+
+enum SwipeDirection {
+  SWIPE_UNSPECIFIED = 0;
+  LEFT              = 1;
+  RIGHT             = 2;
+}
+
+message SwipeReq {
+  int64          user_id        = 1;
+  int64          target_user_id = 2;
+  SwipeDirection direction      = 3;
+}
+
+message SwipeResp {
+  BaseResponse base     = 5;
+  int64        match_id = 2;  // > 0 即匹配成功（BH 互划场景）；LEFT / 单向 RIGHT / DH 延迟均 = 0
+  reserved 1, 3, 4;           // ex matched / remaining_right_swipes / remaining_cards；App 不再展示
+  reserved "matched", "remaining_right_swipes", "remaining_cards";
+}
+
+message SuperHiReq {
+  int64 user_id        = 1;
+  int64 target_user_id = 2;
+}
+
+message SuperHiResp {
+  BaseResponse base       = 7;
+  int64        match_id   = 2;  // SuperHi BH/DH 都立即创建 match；0 仅出现在幂等回放场景
+  int32        coins_used = 4;  // 用了金币才有值（订阅赠送时为 0）
+  reserved 1, 3, 5, 6;          // ex matched / remaining_super_hi / remaining_right_swipes / remaining_cards
+  reserved "matched", "remaining_super_hi", "remaining_right_swipes", "remaining_cards";
+}
+
+// ------------------------------------------------------------
+// Match 列表
+// ------------------------------------------------------------
+
+message ListMatchesReq {
+  int64  user_id    = 1;
+  int32  page_size  = 2;
+  string page_token = 3;
+}
+
+message ListMatchesResp {
+  BaseResponse     base            = 1;
+  repeated MatchVO matches         = 2;
+  string           next_page_token = 3;
+}
+
+message MatchVO {
+  int64  match_id           = 1;
+  int64  partner_user_id    = 2;
+  string partner_nickname   = 3;
+  repeated string partner_photo_keys = 4;
+  int64  matched_at_unix_ms = 5;
+  string source             = 6;  // SWIPE_MATCH / SWIPE_SUPER_HI / ...（入口动作，与 BH/DH 正交）
+}
+
+// ------------------------------------------------------------
+// 配额
+// ------------------------------------------------------------
+
+message GetQuotaReq {
+  int64 user_id = 1;
+}
+
+message GetQuotaResp {
+  BaseResponse base = 9;
+  int32 daily_right_swipe_limit = 1;
+  int32 daily_right_swipe_used  = 2;
+  int32 daily_card_limit        = 3;
+  int32 daily_card_used         = 4;
+  int32 daily_super_hi_limit    = 5;  // 订阅赠送上限
+  int32 daily_super_hi_used     = 6;
+  int32 super_hi_coin_price     = 7;  // 100
+  string subscription_tier      = 8;  // FREE/WEEKLY/MONTHLY/YEARLY
+}
+
+// ------------------------------------------------------------
+// Like / Visit（见 PRD §6.5：对外屏蔽 BH/DH，不下发 from_user_type / source）
+// ------------------------------------------------------------
+
+message ListLikesOfMeReq {
+  int64  user_id    = 1;
+  int32  page_size  = 2;  // ≤ 50
+  string page_token = 3;
+}
+
+message ListLikesOfMeResp {
+  BaseResponse    base            = 1;
+  repeated LikeVO likes           = 2;
+  string          next_page_token = 3;
+  int32           total_unread    = 4;
+}
+
+message LikeVO {
+  int64  from_user_id     = 1;  // liker
+  string nickname         = 2;
+  int32  age              = 3;
+  repeated string photo_keys = 4;  // object_key，前端自拼 CDN URL
+  int64  liked_at_unix_ms = 5;
+  string like_content     = 6;  // DH 任务携带的文案；真人 swipe 为空
+}
+
+message ListVisitsOfMeReq {
+  int64  user_id    = 1;
+  int32  page_size  = 2;
+  string page_token = 3;
+}
+
+message ListVisitsOfMeResp {
+  BaseResponse     base            = 1;
+  repeated VisitVO visits          = 2;
+  string           next_page_token = 3;
+  int32            total_unread    = 4;
+}
+
+message VisitVO {
+  int64  from_user_id       = 1;  // visitor
+  string nickname           = 2;
+  int32  age                = 3;
+  repeated string photo_keys = 4;
+  int64  visited_at_unix_ms = 5;
+  int32  visit_count        = 6;  // 同 visitor→viewer 累积访问次数
+}
+
+message RecordVisitReq {
+  int64 viewer_user_id = 1;
+  int64 target_user_id = 2;
+}
+
+message RecordVisitResp {
+  bool ok = 1;  // 仅表示已收；实际落库异步，失败仅打 WARN
+}

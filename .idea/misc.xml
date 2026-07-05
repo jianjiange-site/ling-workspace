@@ -9,6 +9,8 @@
         <option value="$PROJECT_DIR$/proto/user/pom.xml" />
         <option value="$PROJECT_DIR$/dating-server/user-service/pom.xml" />
         <option value="$PROJECT_DIR$/dating-server/mobile-gateway/pom.xml" />
+        <option value="$PROJECT_DIR$/dating-server/match-service/pom.xml" />
+        <option value="$PROJECT_DIR$/proto/match/pom.xml" />
       </list>
     </option>
   </component>

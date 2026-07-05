@@ -9,6 +9,8 @@
         <module name="post-service" />
         <module name="post-proto" />
         <module name="user-proto" />
+        <module name="match-service" />
+        <module name="match-proto" />
       </profile>
       <profile name="Annotation profile for mobile-gateway" enabled="true">
         <sourceOutputDir name="target/generated-sources/annotations" />
@@ -26,6 +28,7 @@
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
+      <module name="match-service" options="-parameters" />
       <module name="mobile-gateway" options="-parameters" />
       <module name="post-service" options="-parameters" />
       <module name="user-service" options="-parameters" />
