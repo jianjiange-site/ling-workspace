@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: mobile-gateway
+  profiles:
+    active: dev
+
+  # 对外 REST + 每请求一个虚拟线程（design §3：IO 阻塞自动 unmount，保留 MVC 编程模型）
+  threads:
+    virtual:
+      enabled: true
+
+  # 鉴权域两表迁移（auth_device / auth_refresh_token），history 表服务独占
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    table: flyway_history_gateway
+
+  mybatis-plus:
+    global-config:
+      db-config:
+        logic-delete-field: deleted
+        logic-delete-value: 1
+        logic-not-delete-value: 0
+
+server:
+  port: 8080
+  shutdown: graceful   # 配合 Nacos 下线先摘流量再退出（design §8）
+
+# 优雅停机宽限
+spring.lifecycle:
+  timeout-per-shutdown-phase: 30s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+# SpringDoc（给前端）
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

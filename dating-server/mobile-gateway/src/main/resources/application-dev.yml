@@ -1,0 +1,83 @@
+spring:
+  # 鉴权域库：与各业务服务共享 PG 实例，但只持有自己的 auth_* 表（红线 2）
+  datasource:
+    url: jdbc:postgresql://38.76.188.242:5433/ling-dating-dev?stringtype=unspecified
+    username: jianjian_test
+    password: ${PG_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-init-sql: SET TIME ZONE 'UTC'   # 红线 5：连接 session UTC
+
+  data:
+    redis:
+      host: 38.76.188.242
+      port: 6380
+      password: ${REDIS_PASSWORD}
+      database: 1
+      lettuce:
+        pool:
+          max-active: 8
+          min-idle: 1
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 38.76.188.242:8848
+        namespace: ling-dating-dev
+        username: nacos
+        password: ${NACOS_PASSWORD}
+        register-enabled: true
+      config:
+        server-addr: 38.76.188.242:8848
+        namespace: ling-dating-dev
+        username: nacos
+        password: ${NACOS_PASSWORD}
+        file-extension: yaml
+
+# gRPC 客户端：经 Nacos NameResolver 寻址，不写死 host:port（design §3）
+grpc:
+  client:
+    user-service:
+      address: discovery:///user-service
+      negotiation-type: plaintext
+      enable-keep-alive: true
+      keep-alive-without-calls: true
+
+# 网关业务参数（design §5；JWT 公私钥 / 限流阈值 / 超时全部可被 Nacos Config 覆盖）
+gateway:
+  jwt:
+    issuer: mobile-gateway
+    access-ttl-minutes: 15
+    refresh-ttl-days: 7
+    # RS256 公私钥 base64(DER) 注入到内存，不落盘（design §5.1 / 红线 5）。
+    # 私钥仅 gateway 节点持有；轮换走 Nacos 推送原子替换。
+    private-key-base64: ${JWT_PRIVATE_KEY_BASE64}
+    public-key-base64: ${JWT_PUBLIC_KEY_BASE64}
+  sms:
+    code-ttl-minutes: 5
+    code-length: 6
+    send-interval-seconds: 60   # 同号下发节流
+  bff:
+    request-timeout-ms: 800      # 单接口总超时
+    rpc-timeout-ms: 500          # 单 RPC 子调用超时
+  rate-limit:
+    user-window-seconds: 1
+    user-permits-per-window: 20
+  cors:
+    allowed-origins: "*"
+    allowed-methods: GET,POST,PUT,DELETE,OPTIONS
+
+# Resilience4j 接口级限流（阈值可被 Nacos Config 覆盖，design §5.4）
+resilience4j:
+  ratelimiter:
+    instances:
+      auth-sms:
+        limit-for-period: 5
+        limit-refresh-period: 1s
+        timeout-duration: 0
+
+logging:
+  level:
+    com.dating.mobilegateway: DEBUG
