@@ -12,6 +12,16 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "gateway.sms")
 public class SmsProperties {
 
+    /**
+     * 是否走真实短信通道。
+     * true：生成随机验证码并调用真实短信 SDK（当前未接入，保留 TODO）；
+     * false（默认）：不外呼，固定下发 {@link #mockCode}，方便 dev / 联调。
+     */
+    private boolean enabled = false;
+
+    /** 关闭真实通道时下发的固定验证码 */
+    private String mockCode = "123456";
+
     /** 验证码有效期（分钟） */
     private int codeTtlMinutes = 5;
 

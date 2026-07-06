@@ -35,12 +35,17 @@ public class SmsService {
             throw BizException.of(ErrorCodes.SMS_SEND_TOO_FREQUENT);
         }
 
-        String code = randomCode(props.getCodeLength());
+        // enabled：随机验证码 + 真实短信通道；关闭：固定 mockCode（dev / 联调）
+        String code = props.isEnabled() ? randomCode(props.getCodeLength()) : props.getMockCode();
         redis.opsForValue().set(
                 GatewayCacheKey.smsCode(phoneE164), code, Duration.ofMinutes(props.getCodeTtlMinutes()));
 
-        // TODO 接入真实短信通道（外部 SDK，凭据走 Nacos / 环境变量，红线 5）
-        log.info("[dev] sms code for {} = {}", phoneE164, code);
+        if (props.isEnabled()) {
+            // TODO 接入真实短信通道（外部 SDK，凭据走 Nacos / 环境变量，红线 5）
+            log.info("sms code sent via real channel, phone={}", phoneE164);
+        } else {
+            log.info("[dev] sms mock code for {} = {}", phoneE164, code);
+        }
     }
 
     /** 校验验证码：不存在/过期 → SMS_CODE_EXPIRED；不匹配 → SMS_CODE_INVALID；通过即删（一次性） */

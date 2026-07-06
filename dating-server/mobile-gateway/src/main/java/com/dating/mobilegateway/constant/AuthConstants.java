@@ -10,6 +10,9 @@ public final class AuthConstants {
     /** Authorization 头前缀 */
     public static final String BEARER_PREFIX = "Bearer ";
 
+    /** 手机号正则：中国大陆 11 位手机号（1 开头，第二位 3-9），入参校验用 */
+    public static final String PHONE_REGEX = "^1[3-9]\\d{9}$";
+
     // ── JWT 自定义 claim ──
     /** userId */
     public static final String CLAIM_UID = "uid";

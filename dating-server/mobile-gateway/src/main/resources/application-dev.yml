@@ -56,6 +56,8 @@ gateway:
     private-key-base64: ${JWT_PRIVATE_KEY_BASE64}
     public-key-base64: ${JWT_PUBLIC_KEY_BASE64}
   sms:
+    enabled: false              # false：固定下发 mock-code；true：随机验证码 + 真实短信通道（未接入）
+    mock-code: "123456"         # enabled=false 时下发的固定验证码
     code-ttl-minutes: 5
     code-length: 6
     send-interval-seconds: 60   # 同号下发节流
