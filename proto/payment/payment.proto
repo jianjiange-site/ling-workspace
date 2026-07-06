@@ -1,0 +1,221 @@
+syntax = "proto3";
+
+package dating.ling.payment;
+
+option java_package = "com.dating.ling.proto.payment";
+option java_outer_classname = "PaymentProto";
+option java_multiple_files = true;
+
+// ============================================================
+// payment-service gRPC 接口定义
+// 坐标: com.dating.ling.proto:payment-proto:0.1.0
+//
+// 设计来源: docs/payment-service-design.md
+// 调用方:
+//   - match-service → GetSubscription（查档位算配额）、ConsumeCoins（SuperHi 扣币，幂等）
+//   - im-service    → GetCoins（发消息前预检）、ConsumeCoins（聊天扣币，幂等）
+//   - App / Web     → CreateOrder / VerifyPayment / GetCoins / GetSubscription
+//
+// 约定（同 match.proto / user.proto）:
+//   - x-user-id / x-trace-id 走 gRPC Metadata，不入 proto body。
+//   - 业务错误经 BaseResponse.code 返回，gRPC status 保持 OK。
+//   - 金额单位「元」用 NUMERIC 存 DB，proto 里用 string 传（避免 double 精度丢失）。
+//   - 金币为整数，用 int64。时间统一 epoch 毫秒（UTC，红线 5）。
+// ============================================================
+
+// ------------------------------------------------------------
+// 通用基础响应
+// code=0 成功；非零为业务错误（见 payment-service ErrorCode / 设计文档 §11）
+// ------------------------------------------------------------
+message BaseResponse {
+  int32  code    = 1;
+  string message = 2;
+}
+
+// 订阅档位（取值对齐 DB user_subscription.tier / match-service SubscriptionTier）
+enum SubscriptionTier {
+  TIER_UNSPECIFIED = 0;
+  FREE             = 1;
+  WEEKLY           = 2;
+  MONTHLY          = 3;
+  YEARLY           = 4;
+}
+
+// 第三方支付通道
+enum PaymentChannel {
+  CHANNEL_UNSPECIFIED = 0;
+  APPLE_IAP           = 1;
+  GOOGLE_BILLING      = 2;
+  PAYPAL              = 3;
+  STRIPE              = 4;
+}
+
+// 订单对外状态（DB 内部为 INIT，下单后对外呈现 PENDING）
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  PENDING                  = 1;  // 已下单，等用户付款（DB=INIT）
+  PAID                     = 2;  // 第三方确认收款
+  GRANTED                  = 3;  // 权益已发放（幂等锚点）
+  FAILED                   = 4;  // 支付失败
+}
+
+// ============================================================
+// CoinService —— 金币账户（免费 + 付费双账户，设计 §6）
+// ============================================================
+service CoinService {
+  // 查余额（返回 免费 + 付费 之和，同时下发明细）
+  rpc GetCoins(GetCoinsReq) returns (GetCoinsResp);
+  // 分页查金币流水（created_at 倒序）
+  rpc GetCoinLedger(GetCoinLedgerReq) returns (GetCoinLedgerResp);
+  // 加免费币（活动赠送等）
+  rpc AddCoins(AddCoinsReq) returns (AddCoinsResp);
+  // 加付费币（充值 / 发奖走这个）
+  rpc AddPaidCoins(AddCoinsReq) returns (AddCoinsResp);
+  // 扣币：先扣免费再扣付费；idempotency_key 非空则幂等
+  rpc ConsumeCoins(ConsumeCoinsReq) returns (ConsumeCoinsResp);
+}
+
+message GetCoinsReq {
+  int64 user_id = 1;
+}
+
+message GetCoinsResp {
+  BaseResponse base         = 1;
+  int64        balance      = 2;  // free + paid 之和
+  int64        free_balance = 3;
+  int64        paid_balance = 4;
+}
+
+message GetCoinLedgerReq {
+  int64  user_id    = 1;
+  int32  page_size  = 2;  // ≤ 50，默认 20
+  string page_token = 3;  // offset 游标
+}
+
+message GetCoinLedgerResp {
+  BaseResponse       base            = 1;
+  repeated CoinEntry entries         = 2;
+  string             next_page_token = 3;
+}
+
+message CoinEntry {
+  int64  id                 = 1;
+  string type               = 2;  // INCOME / EXPENSE
+  int64  amount             = 3;  // 免费币变动量
+  int64  balance_after      = 4;
+  int64  paid_amount        = 5;  // 付费币变动量
+  int64  paid_balance_after = 6;
+  string reason             = 7;
+  int64  created_at_unix_ms = 8;
+}
+
+message AddCoinsReq {
+  int64  user_id = 1;
+  int64  amount  = 2;  // > 0
+  string reason  = 3;
+}
+
+message AddCoinsResp {
+  BaseResponse base          = 1;
+  int64        balance_after = 2;  // 变动后总额
+}
+
+message ConsumeCoinsReq {
+  int64  user_id         = 1;
+  int64  amount          = 2;  // > 0
+  string reason          = 3;
+  // 幂等键：match SuperHi = "superhi:<client_request_id>"，im 聊天 = "im-msg:<messageId>"
+  // 为空则不走幂等（兼容老调用方）
+  string idempotency_key = 4;
+}
+
+message ConsumeCoinsResp {
+  BaseResponse base          = 1;
+  int64        balance_after = 2;  // 扣减后总额
+  int64        free_taken    = 3;
+  int64        paid_taken    = 4;
+}
+
+// ============================================================
+// PaymentService —— 下单 / 校验 / 订阅 / 提现
+// ============================================================
+service PaymentService {
+  // 创建订单 → 拉起第三方支付（当前仅 PAYPAL 实现）
+  rpc CreateOrder(CreateOrderReq) returns (CreateOrderResp);
+  // 主动校验 / capture（客户端付完主动来确认）
+  rpc VerifyPayment(VerifyPaymentReq) returns (VerifyPaymentResp);
+  // 查订阅档位（给 match-service 算配额）
+  rpc GetSubscription(GetSubscriptionReq) returns (GetSubscriptionResp);
+  // 提现（⏳ 待实现，返回 NOT_IMPLEMENTED）
+  rpc Withdraw(WithdrawReq) returns (WithdrawResp);
+  // 提现历史（⏳ 待实现）
+  rpc GetWithdrawHistory(GetWithdrawHistoryReq) returns (GetWithdrawHistoryResp);
+}
+
+message CreateOrderReq {
+  int64          user_id    = 1;
+  string         product_id = 2;  // 见 InfoService PRODUCT_DEFS（1~6 / sub-weekly / sub-monthly / sub-yearly）
+  PaymentChannel channel    = 3;
+}
+
+message CreateOrderResp {
+  BaseResponse base         = 1;
+  string       order_id     = 2;  // 内部订单号 P<ms><rand>
+  OrderStatus  status       = 3;  // 下单成功 = PENDING
+  string       ext_order_id = 4;  // 第三方交易号（PayPal order id）
+  string       checkout_url = 5;  // App/Web 跳转 PayPal 付款
+}
+
+message VerifyPaymentReq {
+  int64  user_id  = 1;
+  string order_id = 2;  // 内部订单号
+}
+
+message VerifyPaymentResp {
+  BaseResponse base   = 1;
+  OrderStatus  status = 2;  // PAID / GRANTED / FAILED
+}
+
+message GetSubscriptionReq {
+  int64 user_id = 1;
+}
+
+message GetSubscriptionResp {
+  BaseResponse     base                = 1;
+  SubscriptionTier tier                = 2;  // 过期 / 无记录 → FREE
+  bool             is_active           = 3;  // tier>FREE 且未过期
+  int64            expires_at_unix_ms  = 4;  // FREE / 无到期 = 0
+}
+
+message WithdrawReq {
+  int64  user_id        = 1;
+  string amount         = 2;  // 提现金额（元）
+  string channel        = 3;  // PAYPAL / STRIPE / BANK
+  string channel_account = 4; // 收款账户
+}
+
+message WithdrawResp {
+  BaseResponse base        = 1;
+  string       withdraw_no = 2;
+}
+
+message GetWithdrawHistoryReq {
+  int64  user_id    = 1;
+  int32  page_size  = 2;
+  string page_token = 3;
+}
+
+message GetWithdrawHistoryResp {
+  BaseResponse           base            = 1;
+  repeated WithdrawEntry entries         = 2;
+  string                 next_page_token = 3;
+}
+
+message WithdrawEntry {
+  string withdraw_no       = 1;
+  string amount            = 2;
+  string fee               = 3;
+  string real_amount       = 4;
+  string status            = 5;
+  int64  created_at_unix_ms = 6;
+}

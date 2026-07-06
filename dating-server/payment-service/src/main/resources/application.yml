@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: payment-service
+  profiles:
+    active: dev
+
+  # Actuator / 健康检查跑虚拟线程；gRPC 服务端线程模型独立
+  threads:
+    virtual:
+      enabled: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    table: flyway_history_payment   # 服务独占，不和别的服务的 history 撞
+
+mybatis-plus:
+  mapper-locations: classpath:mapper/*.xml
+  global-config:
+    db-config:
+      id-type: assign_id            # 雪花 ID
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# gRPC 服务端端口（HTTP 8083 仅 Actuator）
+grpc:
+  server:
+    port: 9093
+
+server:
+  port: 8083
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true

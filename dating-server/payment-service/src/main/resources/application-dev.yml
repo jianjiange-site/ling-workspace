@@ -1,0 +1,44 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://38.76.188.242:5433/ling-dating-dev?stringtype=unspecified
+    username: jianjian_test
+    password: ${PG_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-init-sql: SET TIME ZONE 'UTC'
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 38.76.188.242:8848
+        namespace: ling-dating-dev
+        username: nacos
+        password: ${NACOS_PASSWORD}
+        register-enabled: true
+      config:
+        server-addr: 38.76.188.242:8848
+        namespace: ling-dating-dev
+        username: nacos
+        password: ${NACOS_PASSWORD}
+        file-extension: yaml
+
+app:
+  # 雪花 ID 机器编号（同一环境不同实例设不同值，0~31）
+  snowflake:
+    worker-id: ${SNOWFLAKE_WORKER_ID:0}
+    datacenter-id: ${SNOWFLAKE_DATACENTER_ID:0}
+
+# PayPal 凭据全 ${ENV} 占位，不进 git（红线 1）。
+# client-id/secret 为空时通道禁用（configured=false），不阻塞启动，调用时才报错。
+paypal:
+  environment: ${PAYPAL_ENV:sandbox}   # sandbox / live
+  client-id: ${PAYPAL_CLIENT_ID:}
+  client-secret: ${PAYPAL_CLIENT_SECRET:}
+  return-url: ${PAYPAL_RETURN_URL:https://example.com/pay/return}
+  cancel-url: ${PAYPAL_CANCEL_URL:https://example.com/pay/cancel}
+
+logging:
+  level:
+    com.dating.payment: DEBUG
